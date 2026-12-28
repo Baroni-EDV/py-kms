@@ -302,7 +302,7 @@ def custom_background(window):
                 img = Image.open(os.path.dirname(os.path.abspath( __file__ )) + "/graphics/pykms_Keys.gif")
                 img = img.convert('RGBA')
                 # Resize image.
-                img.resize((window.winfo_width(), window.winfo_height()), Image.ANTIALIAS)
+                img = img.resize((window.winfo_width(), window.winfo_height()), Image.LANCZOS)
                 # Put semi-transparent background chunks.
                 window.backcrops_alphalow, window.backcrops_alphahigh = ([] for _ in range(2))
 
@@ -386,7 +386,7 @@ class Animation(object):
                         if self.cancelid is None:
                                 if not self.loop:
                                         self.btnani_thread = threading.Thread(target = self.deanimate, name = "Thread-BtnAni")
-                                        self.btnani_thread.setDaemon(True)
+                                        self.btnani_thread.daemon = True
                                         self.btnani_thread.start()
                                 self.cancelid = self.master.after(self.frames[0].delay, self.animate)
 
@@ -427,7 +427,7 @@ def custom_pages(window, side):
                                 wait_thread = threading.Thread(target = animationwait,
                                                                args = (master, button, btn_animation, lbl_animation),
                                                                name = "Thread-WaitAni")
-                                wait_thread.setDaemon(True)
+                                wait_thread.daemon = True
                                 wait_thread.start()
                                 lbl_animation.stop()
                                 btn_animation.start()

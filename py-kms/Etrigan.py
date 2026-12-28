@@ -9,7 +9,8 @@ import time
 import signal
 import logging
 import argparse
-from collections import Sequence
+from collections.abc import Sequence
+from inspect import getfullargspec, ismethod
 
 __version__             = "0.1"
 __license__             = "MIT License"
@@ -138,9 +139,9 @@ class Etrigan(object):
 
         def setup_files(self):
                 self.pidfile = os.path.abspath(self.pidfile)
+                self.logdaemon = logging.getLogger('logdaemon')
                 
                 if self.logfile is not None:                     
-                        self.logdaemon = logging.getLogger('logdaemon')
                         self.logdaemon.setLevel(self.loglevel)
                         
                         filehandler = logging.FileHandler(self.logfile)
@@ -404,28 +405,26 @@ class Etrigan(object):
                 # https://stackoverflow.com/questions/2158395/flatten-an-irregular-list-of-lists/2158532#2158532
                 alistoflists = list(alistoflists)
                 while alistoflists:
-                        while alistoflists and isinstance(alistoflists[0], ltypes):
+                        while (alistoflists and isinstance(alistoflists[0], ltypes)
+                               and not isinstance(alistoflists[0], (str, bytes, bytearray))):
                                 alistoflists[0:1] = alistoflists[0]
                         if alistoflists: yield alistoflists.pop(0)
 
         def exclude(self, func):
-                from inspect import getargspec
-                args = getargspec(func)
-                if callable(func):
-                        try:
-                                args[0].pop(0)
-                        except IndexError:
-                                pass
-                        return args
-                else:
+                if not callable(func):
                         self.view(self.logdaemon.error, self.emit_error, "Not a function.")
                         return
+                args = getfullargspec(func)
+                # getfullargspec includes the receiver of bound methods.
+                if ismethod(func) and args.args:
+                        args.args.pop(0)
+                return args
 
         def execute(self, some_functions):
                 returned = None
                 if isinstance(some_functions, (list, tuple)):
                         for func in some_functions: 
-                                l_req = len(self.exclude(func)[0])
+                                l_req = len(self.exclude(func).args)
                                 
                                 if l_req == 0:
                                         returned = func()

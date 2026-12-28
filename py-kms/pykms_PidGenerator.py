@@ -10,6 +10,11 @@ from pykms_DB2Dict import kmsDB2Dict
 
 #---------------------------------------------------------------------------------------------------------------------------------------------------------
 
+def _random_date(min_date):
+        # Python 3.12+ requires integer bounds for randint.
+        first_second = int(time.mktime(min_date.timetuple()))
+        return datetime.date.fromtimestamp(random.randint(first_second, int(time.time())))
+
 def epidGenerator(kmsId, version, lcid):
         kmsdb = kmsDB2Dict()
         winbuilds, csvlkitems, appitems = kmsdb[0], kmsdb[1], kmsdb[2]
@@ -59,7 +64,7 @@ def epidGenerator(kmsId, version, lcid):
         minTime = datetime.date(d.year, d.month, d.day)       
 
         # Generate Year and Day Number
-        randomDate = datetime.date.fromtimestamp(random.randint(time.mktime(minTime.timetuple()), time.mktime(datetime.datetime.now().timetuple())))
+        randomDate = _random_date(minTime)
         firstOfYear = datetime.date(randomDate.year, 1, 1)
         randomDayNumber = int((time.mktime(randomDate.timetuple()) - time.mktime(firstOfYear.timetuple())) / 86400 + 0.5)
 

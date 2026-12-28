@@ -134,7 +134,7 @@ class AppServerSvc (win32serviceutil.ServiceFramework):
     _svc_name_ = "py-kms"
     _svc_display_name_ = "py-kms"
     _proc = None
-    _cmd = ["C:\Windows\Python27\python.exe", "C:\Windows\Python27\py-kms\pykms_Server.py"]
+    _cmd = [r"C:\Python313\python.exe", r"C:\py-kms\pykms_Server.py"]
 
     def __init__(self,args):
         win32serviceutil.ServiceFramework.__init__(self,args)
@@ -162,7 +162,7 @@ class AppServerSvc (win32serviceutil.ServiceFramework):
 if __name__ == '__main__':
     win32serviceutil.HandleCommandLine(AppServerSvc)
 ```
-Now in a command prompt type `C:\Windows\Python27\python.exe kms-winservice.py install` to install the service. Display all the services with `services.msc` and find the service associated with _py-kms_, change the startup type
+Adjust both paths for your installation. Run `C:\Python313\python.exe kms-winservice.py install` to install the service. Display all the services with `services.msc` and find the service associated with _py-kms_, change the startup type
 from `manual` to `auto`. Finally `Start` the service. If this approach fails, you can try to use [Non-Sucking Service Manager](https://nssm.cc/) or Task Scheduler as described [here](https://blogs.esri.com/esri/arcgis/2013/07/30/scheduling-a-scrip/).
 
 ### Other Platforms
@@ -174,14 +174,17 @@ They might be useful to you:
 ***
 
 ### Dependencies
-- Python 3.x.
-- Tkinter module (for the GUI).
+- The command-line tools use the Python 3 standard library. The local compatibility tests have been run on CPython 3.10, 3.12 and 3.13.
+- The optional GUI uses Tkinter and can use Pillow for graphics.
 - If the `tzlocal` module is installed, the "Request Time" in the verbose output will be converted into local time. Otherwise, it will be in UTC.
 - It can use the `sqlite3` module, storing activation data in a database so it can be recalled again.
-- Installation example on Ubuntu / Mint:
-    - `sudo apt-get update`
-    - `sudo apt-get install python3-tk python3-pip`
-    - `sudo pip3 install tzlocal pysqlite3`
+- On Debian or Ubuntu, install the optional modules with `sudo apt install python3-tk python3-pil.imagetk python3-tzlocal`. The standard Python installation already provides `sqlite3`.
+
+### Local compatibility checks
+
+From the repository root, run `python3 -B -W error -m unittest discover -s tests -v`.
+The tests compile the Python sources, check the CLI and daemon callbacks, and briefly open
+a listener on an automatically assigned loopback port. They do not fork a daemon or contact an external service.
 
 ### Startup
 A Linux user with `ip addr` command can get his KMS IP (Windows users can try `ipconfig /all`).

@@ -13,21 +13,20 @@ import pickle
 import socketserver
 import queue as Queue
 import selectors
-from getpass import getuser
 from tempfile import gettempdir
 from time import monotonic as time
 
 import pykms_RpcBind, pykms_RpcRequest
 from pykms_RpcBase import rpcBase
 from pykms_Dcerpc import MSRPCHeader
-from pykms_Misc import check_setup, check_lcid, check_dir, check_other
+from pykms_Misc import check_setup, check_lcid, check_dir, check_other, enable_async_logging
 from pykms_Misc import KmsParser, KmsParserException, KmsParserHelp
 from pykms_Misc import kms_parser_get, kms_parser_check_optionals, kms_parser_check_positionals, kms_parser_check_connect
 from pykms_Format import enco, deco, pretty_printer, justify
 from Etrigan import Etrigan, Etrigan_parser, Etrigan_check, Etrigan_job
 from pykms_Connect import MultipleListener
 
-srv_version             = "py-kms_2020-10-01"
+srv_version             = "py-kms_2026-12-28"
 __license__             = "The Unlicense"
 __author__              = u"Matteo ℱan <SystemRage@protonmail.com>"
 __url__                 = "https://github.com/SystemRage/py-kms"
@@ -41,7 +40,6 @@ class KeyServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
         def __init__(self, server_address, RequestHandlerClass, bind_and_activate = True, want_dual = False):
                 socketserver.BaseServer.__init__(self, server_address, RequestHandlerClass)
                 self.__shutdown_request = False
-                self.r_service, self.w_service = socket.socketpair()
 
                 if hasattr(selectors, 'PollSelector'):
                         self._ServerSelector = selectors.PollSelector
@@ -69,6 +67,7 @@ class KeyServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
                                 pretty_printer(log_obj = loggersrv.warning,
                                                put_text = "{reverse}{yellow}{bold}IPv4 [%s] can't be dualstack{end}" %delim.join(self.multisock.cant_dual))
 
+                self.r_service, self.w_service = socket.socketpair()
 
         def pykms_serve(self):
                 """ Mixing of socketserver serve_forever() and handle_request() functions,
@@ -109,18 +108,21 @@ class KeyServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
                                                                 self.socket = self.multisock.sockmap[key.fileobj]
                                                                 self.server_address = self.socket.getsockname()
                                                                 self._handle_request_noblock()
-                                                        elif key.fileobj is self.r_service.fileno():
-                                                                # only to clean buffer.
-                                                                msgkill = os.read(self.r_service.fileno(), 8).decode('utf-8')
+                                                        elif key.fd == self.r_service.fileno():
+                                                                self.r_service.recv(8)
                                                                 sys.exit(0)
                 finally:
                         self.__shutdown_request = False
 
         def shutdown(self):
                 self.__shutdown_request = True
+                self.w_service.sendall(b'\x00')
 
         def server_close(self):
-                self.multisock.close()
+                if hasattr(self, 'multisock'):
+                        self.multisock.close()
+                self.r_service.close()
+                self.w_service.close()
 
         def handle_timeout(self):
                 pretty_printer(log_obj = loggersrv.error, to_exit = True,
@@ -132,16 +134,16 @@ class KeyServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 class server_thread(threading.Thread):
         def __init__(self, queue, name):
-                threading.Thread.__init__(self)
-                self.name = name
+                threading.Thread.__init__(self, name = name, daemon = True)
                 self.queue = queue
                 self.server = None
                 self.is_running_server, self.with_gui, self.checked = [False for _ in range(3)]
                 self.is_running_thread = threading.Event()
 
         def terminate_serve(self):
-                self.server.shutdown()
-                self.server.server_close()
+                server = self.server
+                if server is not None:
+                        server.shutdown()
                 self.server = None
                 self.is_running_server = False
 
@@ -149,7 +151,7 @@ class server_thread(threading.Thread):
                 self.is_running_thread.set()
 
         def terminate_eject(self):
-                os.write(self.server.w_service.fileno(), u'☠'.encode('utf-8'))
+                self.server.w_service.sendall(b'\x00')
 
         def run(self):
                 while not self.is_running_thread.is_set():
@@ -167,8 +169,12 @@ class server_thread(threading.Thread):
                                                 if not self.checked:
                                                         server_check()
                                                 # Create and run server.
-                                                self.server = server_create()
-                                                self.server.pykms_serve()
+                                                with server_create() as server:
+                                                        self.server = server
+                                                        try:
+                                                                server.pykms_serve()
+                                                        finally:
+                                                                self.server = None
                                 except (SystemExit, Exception) as e:
                                         self.eject = True
                                         if not self.with_gui:
@@ -218,7 +224,7 @@ Use \"STDOUTOFF\" to disable stdout messages. Use \"FILEOFF\" if you not want to
         'lsize'      : {'help' : 'Use this flag to set a maximum size (in MB) to the output log file. Deactivated by default.', 'def' : 0, 'des': "logsize"},
         'listen'     : {'help' : 'Adds multiple listening ip address - port couples.', 'des': "listen"},
         'backlog'    : {'help' : 'Specifies the maximum length of the queue of pending connections. Default is \"5\".', 'def' : 5, 'des': "backlog"},
-        'reuse'      : {'help' : 'Do not allows binding / listening to the same address and port. Reusing port is activated by default.', 'def' : True,
+        'reuse'      : {'help' : 'Disable port reuse (enabled by default where supported).', 'def' : hasattr(socket, 'SO_REUSEPORT'),
                         'des': "reuse"},
         'dual'       : {'help' : 'Allows listening to an IPv6 address also accepting connections via IPv4. Deactivated by default.',
                         'def' : False, 'des': "dual"}
@@ -364,7 +370,7 @@ class Etrigan(Etrigan):
                         pretty_printer(put_text = "{reverse}{red}{bold}%s{end}" %message, to_exit = True)
 
 def server_daemon():
-        if 'etrigan' in srv_config.values():
+        if 'operation' in srv_config:
                 path = os.path.join(gettempdir(), 'pykms_config.pickle')
 
                 if srv_config['operation'] in ['stop', 'restart', 'status'] and len(sys.argv[1:]) > 2:
@@ -490,19 +496,16 @@ def server_check():
                 srv_config['listen'] = addresses
 
 def server_create():
-        # Create address list (when the current user indicates execution inside the Windows Sandbox,
-        # then we wont allow port reuse - it is not supported).
+        # Use the platform default for each listener unless explicitly disabled.
         all_address = [(
                         srv_config['ip'], srv_config['port'],
                         (srv_config['backlog_main'] if 'backlog_main' in srv_config else srv_options['backlog']['def']),
-                        (srv_config['reuse_main'] if 'reuse_main' in srv_config else False if getuser() == 'WDAGUtilityAccount' \
-                         else srv_options['reuse']['def'])
+                        srv_config.get('reuse_main', srv_options['reuse']['def'])
                         )]
         log_address = "TCP server listening at %s on port %d" %(srv_config['ip'], srv_config['port'])
 
         if 'listen' in srv_config:
                 for l, b, r in zip(srv_config['listen'], srv_config['backlog'], srv_config['reuse']):
-                        r = (False if getuser() == 'WDAGUtilityAccount' else r)
                         all_address.append(l + (b,) + (r,))
                         log_address += justify("at %s on port %d" %(l[0], l[1]), indent = 56)
 
@@ -522,10 +525,10 @@ def server_terminate(generic_srv, exit_server = False, exit_thread = False):
 
 class ServerWithoutGui(object):
         def start(self):
-                import queue as Queue
+                if srv_config['asyncmsg']:
+                        enable_async_logging(loggersrv)
                 daemon_queue = Queue.Queue(maxsize = 0)
                 daemon_serverthread = server_thread(daemon_queue, name = "Thread-Srv-Daemon")
-                daemon_serverthread.setDaemon(True)
                 # options already checked in `server_main_terminal`.
                 daemon_serverthread.checked = True
                 daemon_serverthread.start()
@@ -544,11 +547,11 @@ def server_main_terminal():
         server_options()
         # Check options.
         server_check()
-        serverthread.checked = True
-
-        if 'etrigan' not in srv_config.values():
+        if 'operation' not in srv_config:
                 # (without GUI) and (without daemon).
                 # Run threaded server.
+                serverthread.checked = True
+                serverthread.start()
                 serverqueue.put('start')
                 # Wait to finish.
                 try:
@@ -632,11 +635,9 @@ class kmsServerHandler(socketserver.BaseRequestHandler):
 
 serverqueue = Queue.Queue(maxsize = 0)
 serverthread = server_thread(serverqueue, name = "Thread-Srv")
-serverthread.setDaemon(True)
-serverthread.start()
 
 if __name__ == "__main__":
-        if sys.stdout.isatty():
+        if len(sys.argv) > 1 or (sys.stdout is not None and sys.stdout.isatty()):
                 server_main_terminal()
         else:
                 try:

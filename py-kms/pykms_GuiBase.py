@@ -729,7 +729,7 @@ class KmsGui(tk.Tk):
                         self.srv_toggle_all(on_start = True)
                         # run thread for interrupting server when an error happens.
                         self.srv_eject_thread = threading.Thread(target = self.srv_eject, name = "Thread-SrvEjt")
-                        self.srv_eject_thread.setDaemon(True)
+                        self.srv_eject_thread.daemon = True
                         self.srv_eject_thread.start()
 
                 elif self.runbtnsrv['text'] == 'STOP\nSERVER':
@@ -761,6 +761,8 @@ class KmsGui(tk.Tk):
                 ## Redirect stdout.
                 gui_redirector('stdout', redirect_to = TextRedirect.Log,
                                redirect_conditio = (srv_config[srv_options['lfile']['des']] in ['STDOUT', 'FILESTDOUT']))
+                if not serverthread.is_alive():
+                        serverthread.start()
                 serverqueue.put('start')
 
         def srv_actions_stop(self):
@@ -811,7 +813,7 @@ class KmsGui(tk.Tk):
                 self.clt_actions_start()
                 # run thread for disabling interrupt server and client, when client running.
                 self.clt_eject_thread = threading.Thread(target = self.clt_eject, name = "Thread-CltEjt")
-                self.clt_eject_thread.setDaemon(True)
+                self.clt_eject_thread.daemon = True
                 self.clt_eject_thread.start()
 
                 for widget in self.storewidgets_clt + [self.runbtnsrv, self.runbtnclt, self.defaubtnsrv]:
@@ -838,7 +840,7 @@ class KmsGui(tk.Tk):
 
                 # run client (in a thread).
                 self.clientthread = client_thread(name = "Thread-Clt")
-                self.clientthread.setDaemon(True)
+                self.clientthread.daemon = True
                 self.clientthread.with_gui = True
                 self.clientthread.start()
 

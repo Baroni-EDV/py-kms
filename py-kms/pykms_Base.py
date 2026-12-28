@@ -5,6 +5,7 @@ import logging
 import time
 import uuid
 import socket
+from datetime import timezone
 
 from pykms_Structure import Structure
 from pykms_DB2Dict import kmsDB2Dict
@@ -117,21 +118,17 @@ class kmsBase:
                 skuId = kmsRequest['skuId'].get()
                 requestDatetime = filetime_to_dt(kmsRequest['requestTime'])
                                 
-                # Localize the request time, if module "tzlocal" is available.
+                # FILETIME is UTC. Both zoneinfo and pytz support astimezone().
+                local_dt = requestDatetime.replace(tzinfo=timezone.utc)
                 try:
                         from tzlocal import get_localzone
-                        from pytz.exceptions import UnknownTimeZoneError
-                        try:
-                                tz = get_localzone()
-                                local_dt = tz.localize(requestDatetime)
-                        except UnknownTimeZoneError:
-                                pretty_printer(log_obj = loggersrv.warning,
-                                               put_text = "{reverse}{yellow}{bold}Unknown time zone ! Request time not localized.{end}")
-                                local_dt = requestDatetime
+                        local_dt = local_dt.astimezone(get_localzone())
                 except ImportError:
                         pretty_printer(log_obj = loggersrv.warning,
                                        put_text = "{reverse}{yellow}{bold}Module 'tzlocal' not available ! Request time not localized.{end}")
-                        local_dt = requestDatetime
+                except (LookupError, OSError, ValueError, RuntimeError):
+                        pretty_printer(log_obj = loggersrv.warning,
+                                       put_text = "{reverse}{yellow}{bold}Unknown time zone ! Request time not localized.{end}")
 
                 # Activation threshold.
                 # https://docs.microsoft.com/en-us/windows/deployment/volume-activation/activate-windows-10-clients-vamt                
