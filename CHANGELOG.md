@@ -1,5 +1,11 @@
 # Changelog
 
+### py-kms_2026-12-28
+- Restore startup and daemon callback handling on modern Python 3.
+- Start server and logging threads after daemonization and close listener sockets on shutdown.
+- Update date handling, time zone conversion, thread APIs and Pillow resizing.
+- Add local compatibility tests for CPython 3.10, 3.12 and 3.13.
+
 ### py-kms_2020-10-01
 - Sql database path customizable.
 - Sql database file keeps different AppId.

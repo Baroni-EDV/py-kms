@@ -218,13 +218,19 @@ def logger_create(log_obj, config, mode = 'a'):
                         log_handler = apply_formatter(levelnum, (frmt_std, frmt_min), log_handler, color = True)
                 elif log_handler.name in ['LogRotate']:
                         log_handler = apply_formatter(levelnum, (frmt_gen, frmt_min), log_handler)
-                # Attach.
-                if config['asyncmsg']:
-                        log_obj.addHandler(MultiProcessingLogHandler('Thread-AsyncMsg{0}'.format(log_handler.name), handler = log_handler))
-                else:
-                        log_obj.addHandler(log_handler)
+                log_obj.addHandler(log_handler)
 
         log_obj.setLevel(config['loglevel'])
+        # Etrigan must fork before any logging threads start.
+        if config['asyncmsg'] and 'operation' not in config:
+                enable_async_logging(log_obj)
+
+def enable_async_logging(log_obj):
+        for handler in list(log_obj.handlers):
+                if not isinstance(handler, MultiProcessingLogHandler):
+                        log_obj.removeHandler(handler)
+                        name = 'Thread-AsyncMsg{0}'.format(handler.name)
+                        log_obj.addHandler(MultiProcessingLogHandler(name, handler = handler))
 
 #------------------------------------------------------------------------------------------------------------------------------------------------------------
 def check_dir(path, where, log_obj = None, argument = '-F/--logfile', typefile = '.log'):
@@ -309,8 +315,9 @@ def check_lcid(lcid, log_obj):
                         import locale
 
                         try:
-                                fixlcid = next(k for k, v in locale.windows_locale.items() if v == locale.getdefaultlocale()[0])
-                        except StopIteration:
+                                language = locale.getlocale()[0]
+                                fixlcid = next(k for k, v in locale.windows_locale.items() if v == language)
+                        except (StopIteration, ValueError):
                                 fixlcid = 1033
                 pretty_printer(log_obj = log_obj, put_text = "{reverse}{yellow}{bold}LCID '%s' auto-fixed with LCID '%s'{end}" %(lcid, fixlcid))
                 return fixlcid
